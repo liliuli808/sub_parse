@@ -660,13 +660,14 @@ def install_hysteria2_on_vm(
 
     setup_script = f"""set -euo pipefail
 if ! command -v hysteria >/dev/null 2>&1; then
-  bash <(curl -fsSL https://get.hy2.sh/)
+  curl -fsSL https://get.hy2.sh/ | sudo bash
 fi
 sudo mkdir -p /etc/hysteria
 if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ]; then
-  sudo openssl req -x509 -nodes -newkey ec:<(openssl ecparam -name prime256v1) \
-    -keyout /etc/hysteria/server.key -out /etc/hysteria/server.crt \
+  sudo openssl ecparam -name prime256v1 -genkey -noout -out /etc/hysteria/server.key
+  sudo openssl req -x509 -new -key /etc/hysteria/server.key -out /etc/hysteria/server.crt \
     -subj "/CN={sni}" -days 3650
+  sudo chmod 640 /etc/hysteria/server.key
   sudo chown hysteria:hysteria /etc/hysteria/server.key /etc/hysteria/server.crt 2>/dev/null || true
 fi
 sudo tee /etc/hysteria/config.yaml >/dev/null <<'HYCFG'
@@ -699,7 +700,13 @@ outbounds:
 HYCFG
 sudo chmod 640 /etc/hysteria/config.yaml
 sudo chown hysteria:hysteria /etc/hysteria/config.yaml 2>/dev/null || true
-sudo sysctl -w net.core.rmem_max=16777216 net.core.wmem_max=16777216 >/dev/null 2>&1 || true
+sudo tee /etc/sysctl.d/99-hysteria2.conf >/dev/null <<'SYSCTL'
+net.core.rmem_max=16777216
+net.core.wmem_max=16777216
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+SYSCTL
+sudo sysctl --system >/dev/null 2>&1 || true
 sudo systemctl enable --now hysteria-server.service
 sudo systemctl restart hysteria-server.service
 sleep 1
