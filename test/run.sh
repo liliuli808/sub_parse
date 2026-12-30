@@ -46,13 +46,21 @@ else
 fi
 
 echo
-echo "=============== 5/5 YAML 结构校验 ==============="
+echo "=============== 5/6 YAML 结构校验 ==============="
 RC=0
 if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" 2>/dev/null; then
     # 注意不能用 `cmd || echo 跳过`：那样会把真实的校验失败伪装成「跳过」
     python3 verify_yaml.py out.yaml || RC=$?
 else
     echo "  跳过：未安装 python3 或缺少 pyyaml（pip install pyyaml）"
+fi
+
+echo
+echo "=============== 6/6 CLI 单元测试 ==============="
+if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" 2>/dev/null; then
+    python3 -m unittest test_cli.py || RC=$?
+else
+    echo "  跳过：未安装 python3 或缺少 pyyaml"
 fi
 
 # 生成物由上面的 trap 统一清理

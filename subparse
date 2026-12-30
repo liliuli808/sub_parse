@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Executable entrypoint for SubLink Pro (sub_parse) CLI."""
+
+import os
+import sys
+
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+if REPO_DIR not in sys.path:
+    sys.path.insert(0, REPO_DIR)
+
+from cli.main import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -247,6 +247,60 @@ hysteria2 的 `up` / `down`（带宽声明）有两个性质：
 
 订阅地址加 `?scene=0`（或 `off` / `false` / `no`）即可临时关闭，返回原始节点列表。注意 token 仍然要带，例如 `?token=xxx&scene=0`。
 
+## CLI 工具（`subparse` — 配合 `gcloud` 一键配置 Clash 订阅）
+
+仓库内置了面向人机与 AI 助手协作的 `subparse` CLI（纯 Python 3 + PyYAML，零额外依赖），可直接远程读写线上 Cloudflare Workers KV，并配合 `gcloud` 完成 GCP 实例发现、IP 漂移修复、新机一键接入与本地 Clash Verge 同步。
+
+### 安装
+
+```bash
+chmod +x ./subparse
+ln -sf "$(pwd)/subparse" ~/.local/bin/subparse
+```
+
+### 远程操作 Cloudflare 线上环境的两种方式
+
+`subparse` 本身不修改或依赖重新部署 `worker.js`，而是直接通过以下两种后端远程操作部署在 Cloudflare 上的订阅：
+
+1. **方式一：Wrangler 远程 KV（默认，推荐本机/WSL 使用）**
+   - 只要本机登录过 `npx wrangler login`（或配置了 `CLOUDFLARE_API_TOKEN`），`subparse` 会读取 `wrangler.toml` 中的 `sub` KV 绑定，调用 `wrangler kv key get/put --remote` **直接读写 Cloudflare 线上 KV**，修改立即对线上订阅生效，**无需重新 `wrangler deploy`**。
+   - 每次写入前会自动备份旧内容到 `vpn_links_backup`，支持 `subparse rollback` 一键回滚。
+2. **方式二：HTTP 后台接口（`--backend http`，适合无 `wrangler` 的任意远程机器）**
+   - 通过环境变量或参数连接线上 Worker 的 `/admin` 与 `/update-links` 接口，无需登录 Cloudflare 账号：
+   ```bash
+   export SUBPARSE_BACKEND=http
+   export SUBPARSE_BASE_URL=https://你的域名
+   export SUBPARSE_ADMIN_PASSWORD=你的后台密码
+   subparse list
+   subparse apply --test-hy2
+   ```
+
+### 常用命令（均支持 `--json` 与 `--dry-run`）
+
+```bash
+# 1. 诊断总览：查线上 KV 节点、GCP 实例状态与 IP 漂移（AI 推荐加 --json）
+subparse status
+subparse status --json
+
+# 2. 一键同步全链路：GCP 探测 -> 更新线上 KV -> 线上订阅校验 -> 实测 Hy2 握手 -> 同步本地 Clash Verge
+subparse apply --dry-run          # 先预览变更
+subparse apply --test-hy2         # 执行并实测握手
+subparse apply --pin-ip --test-hy2 # 同步顺带把临时外网 IP 提升为静态 IP
+
+# 3. 新开 GCP 实例一键接入 Clash（放行 UDP 防火墙 + 装 Hy2 + 固定 IP + 写 KV + 校验）
+subparse gcp onboard <INSTANCE_NAME> --install --pin-ip --name HK-Hy2 --port 8443 --sync-clash --test-hy2
+
+# 4. 节点 IP 被封一键换 IP 并更新订阅
+subparse gcp rotate-ip <INSTANCE_NAME> --sync-clash
+
+# 5. 单节点增删改查、线上校验与回滚
+subparse list
+subparse add 'hysteria2://pass@1.2.3.4:8443/?insecure=1&sni=www.bing.com#HK' --upsert
+subparse update GCP-Hy2 --host 203.0.113.20
+subparse verify --test-hy2
+subparse rollback
+```
+
 ## 本地开发
 
 ```bash
@@ -261,6 +315,8 @@ npx wrangler dev
 .
 ├── worker.js       # 路由、鉴权页面、管理后台、订阅转换与分场景副本逻辑
 ├── wrangler.toml   # Worker 与 KV 绑定配置
+├── subparse        # CLI 可执行入口
+├── cli/            # CLI 核心模块（URI / KV与HTTP后端 / GCP集成 / Clash校验与同步）
 ├── test/           # 本地测试
 └── README.md
 ```
@@ -271,7 +327,7 @@ npx wrangler dev
 sh test/run.sh
 ```
 
-会依次跑五步：
+会依次跑六步：
 
 | 步骤 | 内容 |
 | --- | --- |
@@ -280,6 +336,7 @@ sh test/run.sh
 | 3 | 边界与异常路径（38 项） |
 | 4 | Clash Verge 扩展脚本回归（17 项） |
 | 5 | 用 YAML 解析器做结构校验 |
+| 6 | `subparse` CLI 单元测试（URI 解析/修改、GCP 匹配、防火墙、Clash 校验） |
 
 测试里用 `test/kv.mjs` 的内存 KV 替掉 Workers KV，用 `test/bootstrap.mjs` 补 WebCrypto。
 
